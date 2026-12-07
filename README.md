@@ -207,6 +207,14 @@ You can also set the width and height. The defaults are `80` &times; `80` pixels
 ],
 ```
 
+Set `object_fit` to `contain` or `cover` to control how the image fits those dimensions. The default is `false`, which adds no `object-fit` style. Other values throw an `InvalidArgumentException`.
+
+```php
+'thumbnail' => [
+    'object_fit' => 'cover',
+],
+```
+
 #### The `image` type
 
 The `type` allows you to display an image other than the featured image. This type will also use the key of the column to get an **attachment ID** from the post’s meta values.
@@ -242,6 +250,18 @@ And if you want to restrict the width and the height of the image, you can provi
         'width'  => 100,
         'height' => 100,
     ],
+],
+```
+
+The `object_fit` argument also accepts `contain` or `cover` for image columns. It defaults to `false`; set both `width` and `height` to define the image's fitting area.
+
+```php
+'profile_image' => [
+    'title'      => 'Profile image',
+    'type'       => 'image',
+    'width'      => 100,
+    'height'     => 100,
+    'object_fit' => 'contain',
 ],
 ```
 

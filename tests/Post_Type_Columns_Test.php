@@ -242,4 +242,70 @@ class Post_Type_Columns_Test extends TestCase {
 
 		do_action( 'manage_book_posts_custom_column', 'length', $this->posts['Neuromancer'] );
 	}
+
+	public function test_image_columns_object_fit(): void {
+		$post_id = $this->posts['Dune'];
+		$attachment_id = wp_insert_attachment( [
+			'post_mime_type' => 'image/jpeg',
+			'guid'           => 'http://example.org/image.jpg',
+		] );
+		update_post_meta( $attachment_id, '_wp_attached_file', 'image.jpg' );
+		update_post_meta( $post_id, '_thumbnail_id', $attachment_id );
+		update_post_meta( $post_id, 'profile_image', $attachment_id );
+
+		foreach ( [ null, false, 'contain', 'cover' ] as $object_fit ) {
+			$args = [ 'width' => 100, 'height' => 50 ];
+			if ( null !== $object_fit ) {
+				$args['object_fit'] = $object_fit;
+			}
+
+			$columns = new Post_Type_Columns( 'book', [
+				'thumbnail'     => $args,
+				'profile_image' => $args + [ 'type' => 'image' ],
+			] );
+
+			foreach ( [ 'thumbnail', 'profile_image' ] as $column_name ) {
+				ob_start();
+				$columns->column_content( $column_name, $post_id );
+				$output = ob_get_clean();
+
+				$styles = 'width:100px;height:50px;';
+				if ( 'profile_image' === $column_name ) {
+					$styles = 'max-width: 100%;' . $styles;
+				}
+				if ( is_string( $object_fit ) ) {
+					$styles .= 'object-fit:' . $object_fit . ';';
+				}
+				$this->assertStringContainsString( ' style="' . $styles . '"', $output );
+				$this->assertStringContainsString( '<img src="', $output );
+			}
+		}
+
+		$columns = new Post_Type_Columns( 'book', [
+			'thumbnail'     => true,
+			'profile_image' => [ 'type' => 'image' ],
+		] );
+		foreach ( [
+			'thumbnail'     => 'width:80px;height:80px;',
+			'profile_image' => 'max-width: 100%;',
+		] as $column_name => $styles ) {
+			ob_start();
+			$columns->column_content( $column_name, $post_id );
+			$output = ob_get_clean();
+			$this->assertStringContainsString( ' style="' . $styles . '"', $output );
+		}
+	}
+
+	public function test_image_columns_reject_invalid_object_fit(): void {
+		foreach ( [ 'thumbnail' => [], 'profile_image' => [ 'type' => 'image' ] ] as $slug => $args ) {
+			try {
+				new Post_Type_Columns( 'book', [
+					$slug => $args + [ 'object_fit' => 'fill' ],
+				] );
+				$this->fail( 'Invalid object_fit should throw an exception.' );
+			} catch ( \InvalidArgumentException $exception ) {
+				$this->assertSame( 'The object_fit argument must be false, contain, or cover.', $exception->getMessage() );
+			}
+		}
+	}
 }
