@@ -198,6 +198,26 @@ class Post_Type_Columns_Test extends TestCase {
 		] ) );
 	}
 
+	public function test_sort_by_numeric_meta_column_keeps_decimals(): void {
+		$query = new \WP_Query();
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['wp_the_query'] = $query;
+
+		$query->query( [
+			'post_type' => 'book',
+			'orderby'   => 'price',
+			'order'     => 'ASC',
+		] );
+
+		/*
+		 * The tests run on SQLite, which handles these casts differently than MySQL. That’s why we
+		 * check the cast in the query instead of the order of the posts.
+		 */
+		$this->assertStringContainsString( 'AS DECIMAL(20,6)', $query->request );
+		$this->assertStringNotContainsString( 'AS SIGNED', $query->request );
+	}
+
 	public function test_sort_by_acf_column(): void {
 		$this->assertSame( [ 'Neuromancer', 'Hyperion', 'Dune' ], $this->query_titles( [
 			'orderby' => 'acf_rating',

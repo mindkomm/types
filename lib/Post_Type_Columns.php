@@ -200,8 +200,12 @@ class Post_Type_Columns {
 			'compare' => 'NOT EXISTS',
 		];
 
+		/*
+		 * Use DECIMAL instead of NUMERIC, because WordPress casts NUMERIC to SIGNED, which would
+		 * cut off decimals (e.g. 12.9 and 12.05 would both be sorted as 12).
+		 */
 		if ( 'meta_value_num' === $new_orderby ) {
-			$sort_meta_clause['type'] = 'NUMERIC';
+			$sort_meta_clause['type'] = 'DECIMAL(20,6)';
 		}
 
 		$sort_meta_query = [
