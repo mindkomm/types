@@ -207,7 +207,7 @@ You can also set the width and height. The defaults are `80` &times; `80` pixels
 ],
 ```
 
-Set `object_fit` to `contain` or `cover` to control how the image fits those dimensions. The default is `false`, which adds no `object-fit` style. Other values throw an `InvalidArgumentException`.
+Set `object_fit` to one of the [`object-fit`](https://developer.mozilla.org/en-US/docs/Web/CSS/object-fit) values `contain`, `cover`, `fill`, `none` or `scale-down` to control how the image fits into those dimensions. You’ll only see a difference if the dimensions have a different aspect ratio than the image. The default is `false`, which adds no `object-fit` style. Other values are ignored.
 
 ```php
 'thumbnail' => [
@@ -253,7 +253,7 @@ And if you want to restrict the width and the height of the image, you can provi
 ],
 ```
 
-The `object_fit` argument also accepts `contain` or `cover` for image columns. It defaults to `false`; set both `width` and `height` to define the image's fitting area.
+The `object_fit` argument also works for image columns. It defaults to `false`; set both `width` and `height` to define the image's fitting area.
 
 ```php
 'profile_image' => [

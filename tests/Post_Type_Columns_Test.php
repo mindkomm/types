@@ -253,7 +253,7 @@ class Post_Type_Columns_Test extends TestCase {
 		update_post_meta( $post_id, '_thumbnail_id', $attachment_id );
 		update_post_meta( $post_id, 'profile_image', $attachment_id );
 
-		foreach ( [ null, false, 'contain', 'cover' ] as $object_fit ) {
+		foreach ( [ null, false, 'contain', 'cover', 'fill', 'none', 'scale-down' ] as $object_fit ) {
 			$args = [ 'width' => 100, 'height' => 50 ];
 			if ( null !== $object_fit ) {
 				$args['object_fit'] = $object_fit;
@@ -296,16 +296,31 @@ class Post_Type_Columns_Test extends TestCase {
 		}
 	}
 
-	public function test_image_columns_reject_invalid_object_fit(): void {
-		foreach ( [ 'thumbnail' => [], 'profile_image' => [ 'type' => 'image' ] ] as $slug => $args ) {
-			try {
-				new Post_Type_Columns( 'book', [
-					$slug => $args + [ 'object_fit' => 'fill' ],
-				] );
-				$this->fail( 'Invalid object_fit should throw an exception.' );
-			} catch ( \InvalidArgumentException $exception ) {
-				$this->assertSame( 'The object_fit argument must be false, contain, or cover.', $exception->getMessage() );
-			}
+	public function test_image_columns_ignore_invalid_object_fit(): void {
+		$post_id       = $this->posts['Dune'];
+		$attachment_id = wp_insert_attachment( [
+			'post_mime_type' => 'image/jpeg',
+			'guid'           => 'http://example.org/image.jpg',
+		] );
+		update_post_meta( $attachment_id, '_wp_attached_file', 'image.jpg' );
+		update_post_meta( $post_id, '_thumbnail_id', $attachment_id );
+		update_post_meta( $post_id, 'profile_image', $attachment_id );
+
+		$columns = new Post_Type_Columns( 'book', [
+			'thumbnail'     => [ 'object_fit' => 'Cover' ],
+			'profile_image' => [
+				'type'       => 'image',
+				'object_fit' => 'stretch',
+			],
+		] );
+
+		foreach ( [ 'thumbnail', 'profile_image' ] as $column_name ) {
+			ob_start();
+			$columns->column_content( $column_name, $post_id );
+			$output = ob_get_clean();
+
+			$this->assertStringContainsString( '<img src="', $output );
+			$this->assertStringNotContainsString( 'object-fit', $output );
 		}
 	}
 }

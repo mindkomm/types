@@ -55,8 +55,9 @@ class Post_Type_Columns {
 				if ( 'thumbnail' === $slug || 'image' === $column['type'] ) {
 					$column = wp_parse_args( $column, [ 'object_fit' => false ] );
 
-					if ( ! in_array( $column['object_fit'], [ false, 'contain', 'cover' ], true ) ) {
-						throw new \InvalidArgumentException( 'The object_fit argument must be false, contain, or cover.' );
+					// Ignore unsupported values.
+					if ( ! in_array( $column['object_fit'], [ 'contain', 'cover', 'fill', 'none', 'scale-down' ], true ) ) {
+						$column['object_fit'] = false;
 					}
 				}
 			}
