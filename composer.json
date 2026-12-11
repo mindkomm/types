@@ -33,5 +33,10 @@
   ],
   "require-dev": {
     "mantle-framework/testkit": "^1.22"
+  },
+  "config": {
+    "allow-plugins": {
+      "alleyinteractive/composer-wordpress-autoloader": false
+    }
   }
 }
