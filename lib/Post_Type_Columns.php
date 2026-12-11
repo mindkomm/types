@@ -51,6 +51,15 @@ class Post_Type_Columns {
 					'column_order' => 10,
 					'searchable'   => false,
 				] );
+
+				if ( 'thumbnail' === $slug || 'image' === $column['type'] ) {
+					$column = wp_parse_args( $column, [ 'object_fit' => false ] );
+
+					// Ignore unsupported values.
+					if ( ! in_array( $column['object_fit'], [ 'contain', 'cover', 'fill', 'none', 'scale-down' ], true ) ) {
+						$column['object_fit'] = false;
+					}
+				}
 			}
 
 			$this->columns[ $slug ] = $column;
@@ -208,6 +217,10 @@ class Post_Type_Columns {
 				}
 			}
 
+			if ( false !== $column['object_fit'] ) {
+				$styles .= 'object-fit:' . $column['object_fit'] . ';';
+			}
+
 			if ( ! empty( $styles ) ) {
 				$styles = ' style="' . $styles . '"';
 			}
@@ -269,6 +282,10 @@ class Post_Type_Columns {
 			if ( isset( $args[ $attr ] ) ) {
 				$styles .= $attr . ':' . esc_attr( $args[ $attr ] ) . 'px;';
 			}
+		}
+
+		if ( isset( $args['object_fit'] ) && false !== $args['object_fit'] ) {
+			$styles .= 'object-fit:' . $args['object_fit'] . ';';
 		}
 
 		$styles = ' style="' . $styles . '"';
