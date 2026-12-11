@@ -65,9 +65,23 @@ class Post_Type_Columns_Test extends TestCase {
 				'transform' => fn( $value ) => $value . ' pages',
 			],
 			'length_callback' => [
-				'title' => 'Pages callback',
-				'type'  => 'custom',
-				'value' => fn( $post_id ) => get_post_meta( $post_id, 'page_count', true ) . ' pages',
+				'title'    => 'Pages callback',
+				'type'     => 'custom',
+				// Not sortable, because there’s no meta key.
+				'sortable' => true,
+				'value'    => fn( $post_id ) => get_post_meta( $post_id, 'page_count', true ) . ' pages',
+			],
+			'imprint'         => [
+				'title'      => 'Imprint',
+				'meta_key'   => 'publisher',
+				'sortable'   => true,
+				'searchable' => true,
+			],
+			'page_count'      => [
+				'title'    => 'Page count',
+				'type'     => 'custom',
+				'sortable' => true,
+				'orderby'  => 'meta_value_num',
 			],
 		] ) )->init();
 
@@ -148,6 +162,8 @@ class Post_Type_Columns_Test extends TestCase {
 				'acf_rating',
 				'length',
 				'length_callback',
+				'imprint',
+				'page_count',
 			],
 			array_keys( $columns )
 		);
@@ -162,6 +178,8 @@ class Post_Type_Columns_Test extends TestCase {
 		$this->assertArrayHasKey( 'edition', $sortable );
 		$this->assertArrayHasKey( 'acf_rating', $sortable );
 		$this->assertArrayHasKey( 'length', $sortable );
+		$this->assertArrayHasKey( 'imprint', $sortable );
+		$this->assertArrayHasKey( 'page_count', $sortable );
 		$this->assertArrayNotHasKey( 'publisher', $sortable );
 		$this->assertArrayNotHasKey( 'length_callback', $sortable );
 	}
@@ -247,6 +265,37 @@ class Post_Type_Columns_Test extends TestCase {
 		);
 	}
 
+	public function test_sort_by_meta_column_meta_key(): void {
+		// Publishers: Ace (Neuromancer), Chilton (Dune), Doubleday (Hyperion).
+		$this->assertSame( [ 'Neuromancer', 'Dune', 'Hyperion' ], $this->query_titles( [
+			'orderby' => 'imprint',
+			'order'   => 'ASC',
+		] ) );
+	}
+
+	public function test_sort_by_custom_column_defaults_to_column_name_as_meta_key(): void {
+		// Page counts: Dune 9, Hyperion 105, Neuromancer 271.
+		$this->assertSame( [ 'Dune', 'Hyperion', 'Neuromancer' ], $this->query_titles( [
+			'orderby' => 'page_count',
+			'order'   => 'ASC',
+		] ) );
+	}
+
+	public function test_custom_column_with_value_callback_and_without_meta_key_is_not_sorted(): void {
+		$query = new \WP_Query();
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['wp_the_query'] = $query;
+
+		$query->query( [
+			'post_type' => 'book',
+			'orderby'   => 'length_callback',
+		] );
+
+		$this->assertStringNotContainsString( 'length_callback', $query->request );
+		$this->assertStringNotContainsString( 'postmeta', $query->request );
+	}
+
 	public function test_sort_groups_posts_without_the_meta_key(): void {
 		// Posts without an author, but with other meta values that sort before and after the authors.
 		foreach ( [ 'No author A' => 'Aaa', 'No author Z' => 'Zzz' ] as $title => $publisher ) {
@@ -323,6 +372,10 @@ class Post_Type_Columns_Test extends TestCase {
 
 	public function test_search_meta_column(): void {
 		$this->assertSame( [ 'Neuromancer' ], $this->query_titles( [ 's' => 'Gibson' ] ) );
+	}
+
+	public function test_search_meta_column_meta_key(): void {
+		$this->assertSame( [ 'Neuromancer' ], $this->query_titles( [ 's' => 'Ace' ] ) );
 	}
 
 	public function test_search_also_matches_title(): void {
@@ -453,5 +506,17 @@ class Post_Type_Columns_Test extends TestCase {
 			$this->assertStringContainsString( '<img src="', $output );
 			$this->assertStringNotContainsString( 'object-fit', $output );
 		}
+	}
+
+	public function test_meta_column_content_uses_meta_key(): void {
+		$this->expectOutputString( 'Ace' );
+
+		do_action( 'manage_book_posts_custom_column', 'imprint', $this->posts['Neuromancer'] );
+	}
+
+	public function test_custom_column_content_defaults_to_column_name_as_meta_key(): void {
+		$this->expectOutputString( '271' );
+
+		do_action( 'manage_book_posts_custom_column', 'page_count', $this->posts['Neuromancer'] );
 	}
 }
