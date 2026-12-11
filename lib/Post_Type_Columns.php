@@ -153,14 +153,50 @@ class Post_Type_Columns {
 			if ( isset( $column['sortable'] ) && ! $column['sortable'] ) {
 				unset( $columns[ $slug ] );
 				continue;
-			} elseif ( ! isset( $columns[ $slug ] ) ) {
-				if ( ! empty( $column['type'] ) && 'meta' === $column['type'] ) {
-					$columns[ $slug ] = $slug;
-				}
+			} elseif ( ! isset( $columns[ $slug ] ) && $this->is_sortable_by_meta( $column ) ) {
+				$columns[ $slug ] = $slug;
 			}
 		}
 
 		return $columns;
+	}
+
+	/**
+	 * Gets the meta key that is used to display, sort and search a column.
+	 *
+	 * @param string $slug The column slug.
+	 *
+	 * @return string The meta key. Defaults to the column slug.
+	 */
+	protected function get_meta_key( $slug ) {
+		return $this->columns[ $slug ]['meta_key'] ?? $slug;
+	}
+
+	/**
+	 * Checks whether a column can be sorted by its meta value.
+	 *
+	 * @param array|false $column Column args.
+	 *
+	 * @return bool
+	 */
+	protected function is_sortable_by_meta( $column ) {
+		if ( empty( $column['sortable'] )
+			|| empty( $column['type'] )
+			|| ! in_array( $column['type'], [ 'meta', 'acf', 'custom' ], true )
+		) {
+			return false;
+		}
+
+		// A custom column with a value callback can only be sorted when it defines a meta key.
+		if ( 'custom' === $column['type']
+			&& isset( $column['value'] )
+			&& is_callable( $column['value'] )
+			&& empty( $column['meta_key'] )
+		) {
+			return false;
+		}
+
+		return true;
 	}
 
 	/**
@@ -177,15 +213,66 @@ class Post_Type_Columns {
 			|| empty( $orderby )
 			|| ! is_string( $orderby )
 			|| ! isset( $this->columns[ $orderby ] )
-			|| 'meta' !== $this->columns[ $orderby ]['type']
+			|| ! $this->is_sortable_by_meta( $this->columns[ $orderby ] )
 		) {
 			return;
 		}
 
 		$new_orderby = $this->columns[ $orderby ]['orderby'];
+		$meta_key    = $this->get_meta_key( $orderby );
 
-		$query->set( 'orderby', $new_orderby );
-		$query->set( 'meta_key', $orderby );
+		/*
+		 * Keep posts without the meta row in the list instead of dropping them.
+		 *
+		 * Sort by the NOT EXISTS clause: it’s a LEFT JOIN restricted to the meta key, so its
+		 * meta_value is either the value to sort by or NULL. The EXISTS clause can’t be used
+		 * for sorting, because WordPress turns it into a LEFT JOIN without the meta key in the
+		 * ON condition. Posts without the meta key would then be sorted by an arbitrary other
+		 * meta value.
+		 */
+		$sort_meta_clause = [
+			'key'     => $meta_key,
+			'compare' => 'NOT EXISTS',
+		];
+
+		/*
+		 * Use DECIMAL instead of NUMERIC, because WordPress casts NUMERIC to SIGNED, which would
+		 * cut off decimals (e.g. 12.9 and 12.05 would both be sorted as 12).
+		 */
+		if ( 'meta_value_num' === $new_orderby ) {
+			$sort_meta_clause['type'] = 'DECIMAL(20,6)';
+		}
+
+		$sort_meta_query = [
+			'relation'        => 'OR',
+			[
+				'key'     => $meta_key,
+				'compare' => 'EXISTS',
+			],
+			'types_sort_meta' => $sort_meta_clause,
+		];
+		$meta_query      = $query->get( 'meta_query' );
+
+		if ( ! empty( $meta_query ) ) {
+			$query->set( 'meta_query', [
+				'relation' => 'AND',
+				$meta_query,
+				$sort_meta_query,
+			] );
+		} else {
+			$query->set( 'meta_query', $sort_meta_query );
+		}
+
+		$query->set(
+			'orderby',
+			in_array( $new_orderby, [ 'meta_value', 'meta_value_num' ], true )
+				? 'types_sort_meta'
+				: $new_orderby
+		);
+
+		if ( ! in_array( $new_orderby, [ 'meta_value', 'meta_value_num' ], true ) ) {
+			$query->set( 'meta_key', $meta_key );
+		}
 	}
 
 	/**
@@ -230,13 +317,15 @@ class Post_Type_Columns {
 			return;
 		}
 
-		$value = '';
+		$value    = '';
+		$meta_key = $this->get_meta_key( $column_name );
+
 		if ( 'acf' === $column['type'] ) {
-			$value = get_field( $column_name, $post_id );
+			$value = get_field( $meta_key, $post_id );
 		} elseif ( 'meta' === $column['type'] ) {
-			$value = get_post_meta( $post_id, $column_name, true );
+			$value = get_post_meta( $post_id, $meta_key, true );
 		} elseif ( 'image' === $column['type'] ) {
-			$value = get_post_meta( $post_id, $column_name, true );
+			$value = get_post_meta( $post_id, $meta_key, true );
 
 			if ( is_numeric( $value ) ) {
 				$src = wp_get_attachment_image_src(
@@ -250,11 +339,15 @@ class Post_Type_Columns {
 					return;
 				}
 			}
-		} elseif ( 'custom' === $column['type'] && is_callable( $column['value'] ) ) {
-			$value = call_user_func( $column['value'], $post_id );
+		} elseif ( 'custom' === $column['type'] ) {
+			if ( isset( $column['value'] ) && is_callable( $column['value'] ) ) {
+				$value = call_user_func( $column['value'], $post_id );
+			} else {
+				$value = get_post_meta( $post_id, $meta_key, true );
+			}
 		}
 
-		if ( in_array( $column['type'], [ 'meta', 'acf' ], true )
+		if ( in_array( $column['type'], [ 'meta', 'acf', 'custom' ], true )
 			&& is_callable( $column['transform'] )
 		) {
 			$value = call_user_func( $column['transform'], $value, $post_id );
@@ -323,7 +416,7 @@ class Post_Type_Columns {
 
 		foreach ( $meta_columns as $key => $column ) {
 			$meta_query[] = [
-				'key'     => $key,
+				'key'     => $this->get_meta_key( $key ),
 				'value'   => $searchterm,
 				'compare' => 'LIKE',
 			];

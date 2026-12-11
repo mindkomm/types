@@ -47,14 +47,41 @@ class Post_Type_Columns_Test extends TestCase {
 				'title'    => 'Edition',
 				'sortable' => true,
 			],
+			'acf_rating'  => [
+				'title'    => 'Rating',
+				'type'     => 'acf',
+				'sortable' => true,
+			],
 			'publisher'   => [
 				'title'        => 'Publisher',
 				'column_order' => 5,
 			],
 			'length'      => [
-				'title' => 'Pages',
-				'type'  => 'custom',
-				'value' => fn( $post_id ) => get_post_meta( $post_id, 'page_count', true ) . ' pages',
+				'title'     => 'Pages',
+				'type'      => 'custom',
+				'sortable'  => true,
+				'meta_key'  => 'page_count',
+				'orderby'   => 'meta_value_num',
+				'transform' => fn( $value ) => $value . ' pages',
+			],
+			'length_callback' => [
+				'title'    => 'Pages callback',
+				'type'     => 'custom',
+				// Not sortable, because there’s no meta key.
+				'sortable' => true,
+				'value'    => fn( $post_id ) => get_post_meta( $post_id, 'page_count', true ) . ' pages',
+			],
+			'imprint'         => [
+				'title'      => 'Imprint',
+				'meta_key'   => 'publisher',
+				'sortable'   => true,
+				'searchable' => true,
+			],
+			'page_count'      => [
+				'title'    => 'Page count',
+				'type'     => 'custom',
+				'sortable' => true,
+				'orderby'  => 'meta_value_num',
 			],
 		] ) )->init();
 
@@ -63,8 +90,9 @@ class Post_Type_Columns_Test extends TestCase {
 				'book_author' => 'Frank Herbert',
 				'price'       => '12.9',
 				'publisher'   => 'Chilton',
-				'page_count'  => '412',
+				'page_count'  => '9',
 				'edition'     => '10',
+				'acf_rating'  => '3',
 			],
 			'Neuromancer' => [
 				'book_author' => 'William Gibson',
@@ -72,13 +100,15 @@ class Post_Type_Columns_Test extends TestCase {
 				'publisher'   => 'Ace',
 				'page_count'  => '271',
 				'edition'     => '2',
+				'acf_rating'  => '1',
 			],
 			'Hyperion'    => [
 				'book_author' => 'Dan Simmons',
 				'price'       => '105',
 				'publisher'   => 'Doubleday',
-				'page_count'  => '482',
+				'page_count'  => '105',
 				'edition'     => '9',
+				'acf_rating'  => '2',
 			],
 		];
 
@@ -122,7 +152,19 @@ class Post_Type_Columns_Test extends TestCase {
 		] );
 
 		$this->assertSame(
-			[ 'cb', 'publisher', 'title', 'book_author', 'price', 'edition', 'length' ],
+			[
+				'cb',
+				'publisher',
+				'title',
+				'book_author',
+				'price',
+				'edition',
+				'acf_rating',
+				'length',
+				'length_callback',
+				'imprint',
+				'page_count',
+			],
 			array_keys( $columns )
 		);
 		$this->assertSame( 'Author', $columns['book_author'] );
@@ -134,8 +176,12 @@ class Post_Type_Columns_Test extends TestCase {
 		$this->assertArrayHasKey( 'book_author', $sortable );
 		$this->assertArrayHasKey( 'price', $sortable );
 		$this->assertArrayHasKey( 'edition', $sortable );
+		$this->assertArrayHasKey( 'acf_rating', $sortable );
+		$this->assertArrayHasKey( 'length', $sortable );
+		$this->assertArrayHasKey( 'imprint', $sortable );
+		$this->assertArrayHasKey( 'page_count', $sortable );
 		$this->assertArrayNotHasKey( 'publisher', $sortable );
-		$this->assertArrayNotHasKey( 'length', $sortable );
+		$this->assertArrayNotHasKey( 'length_callback', $sortable );
 	}
 
 	public function test_sortable_false_removes_existing_sortable_column(): void {
@@ -168,6 +214,115 @@ class Post_Type_Columns_Test extends TestCase {
 			'orderby' => 'price',
 			'order'   => 'DESC',
 		] ) );
+	}
+
+	public function test_sort_by_numeric_meta_column_keeps_decimals(): void {
+		$query = new \WP_Query();
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['wp_the_query'] = $query;
+
+		$query->query( [
+			'post_type' => 'book',
+			'orderby'   => 'price',
+			'order'     => 'ASC',
+		] );
+
+		/*
+		 * The tests run on SQLite, which handles these casts differently than MySQL. That’s why we
+		 * check the cast in the query instead of the order of the posts.
+		 */
+		$this->assertStringContainsString( 'AS DECIMAL(20,6)', $query->request );
+		$this->assertStringNotContainsString( 'AS SIGNED', $query->request );
+	}
+
+	public function test_sort_by_acf_column(): void {
+		$this->assertSame( [ 'Neuromancer', 'Hyperion', 'Dune' ], $this->query_titles( [
+			'orderby' => 'acf_rating',
+			'order'   => 'ASC',
+		] ) );
+	}
+
+	public function test_sort_by_custom_column_meta_key(): void {
+		$this->assertSame( [ 'Dune', 'Hyperion', 'Neuromancer' ], $this->query_titles( [
+			'orderby' => 'length',
+			'order'   => 'ASC',
+		] ) );
+	}
+
+	public function test_sort_keeps_posts_without_the_meta_key(): void {
+		static::factory()->post->create( [
+			'post_type'  => 'book',
+			'post_title' => 'The Left Hand of Darkness',
+		] );
+
+		$this->assertEqualsCanonicalizing(
+			[ 'Dune', 'Neuromancer', 'Hyperion', 'The Left Hand of Darkness' ],
+			$this->query_titles( [
+				'orderby' => 'price',
+				'order'   => 'ASC',
+			] )
+		);
+	}
+
+	public function test_sort_by_meta_column_meta_key(): void {
+		// Publishers: Ace (Neuromancer), Chilton (Dune), Doubleday (Hyperion).
+		$this->assertSame( [ 'Neuromancer', 'Dune', 'Hyperion' ], $this->query_titles( [
+			'orderby' => 'imprint',
+			'order'   => 'ASC',
+		] ) );
+	}
+
+	public function test_sort_by_custom_column_defaults_to_column_name_as_meta_key(): void {
+		// Page counts: Dune 9, Hyperion 105, Neuromancer 271.
+		$this->assertSame( [ 'Dune', 'Hyperion', 'Neuromancer' ], $this->query_titles( [
+			'orderby' => 'page_count',
+			'order'   => 'ASC',
+		] ) );
+	}
+
+	public function test_custom_column_with_value_callback_and_without_meta_key_is_not_sorted(): void {
+		$query = new \WP_Query();
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['wp_the_query'] = $query;
+
+		$query->query( [
+			'post_type' => 'book',
+			'orderby'   => 'length_callback',
+		] );
+
+		$this->assertStringNotContainsString( 'length_callback', $query->request );
+		$this->assertStringNotContainsString( 'postmeta', $query->request );
+	}
+
+	public function test_sort_groups_posts_without_the_meta_key(): void {
+		// Posts without an author, but with other meta values that sort before and after the authors.
+		foreach ( [ 'No author A' => 'Aaa', 'No author Z' => 'Zzz' ] as $title => $publisher ) {
+			static::factory()->post->create( [
+				'post_type'  => 'book',
+				'post_title' => $title,
+				'meta_input' => [
+					'publisher' => $publisher,
+				],
+			] );
+		}
+
+		$titles = $this->query_titles( [
+			'orderby' => 'book_author',
+			'order'   => 'ASC',
+		] );
+
+		$this->assertEqualsCanonicalizing( [ 'No author A', 'No author Z' ], array_slice( $titles, 0, 2 ) );
+		$this->assertSame( [ 'Hyperion', 'Dune', 'Neuromancer' ], array_slice( $titles, 2 ) );
+
+		$titles = $this->query_titles( [
+			'orderby' => 'book_author',
+			'order'   => 'DESC',
+		] );
+
+		$this->assertSame( [ 'Neuromancer', 'Dune', 'Hyperion' ], array_slice( $titles, 0, 3 ) );
+		$this->assertEqualsCanonicalizing( [ 'No author A', 'No author Z' ], array_slice( $titles, 3 ) );
 	}
 
 	public function test_sort_by_meta_column_sorts_numbers_as_strings_by_default(): void {
@@ -219,6 +374,10 @@ class Post_Type_Columns_Test extends TestCase {
 		$this->assertSame( [ 'Neuromancer' ], $this->query_titles( [ 's' => 'Gibson' ] ) );
 	}
 
+	public function test_search_meta_column_meta_key(): void {
+		$this->assertSame( [ 'Neuromancer' ], $this->query_titles( [ 's' => 'Ace' ] ) );
+	}
+
 	public function test_search_also_matches_title(): void {
 		$this->assertSame( [ 'Dune' ], $this->query_titles( [ 's' => 'Dune' ] ) );
 	}
@@ -231,6 +390,25 @@ class Post_Type_Columns_Test extends TestCase {
 		] ) );
 	}
 
+	public function test_search_is_kept_when_sorting_and_sort_meta_is_missing(): void {
+		static::factory()->post->create( [
+			'post_type'  => 'book',
+			'post_title' => 'Unpriced Neuromancer',
+			'meta_input' => [
+				'book_author' => 'William Gibson',
+			],
+		] );
+
+		$this->assertEqualsCanonicalizing(
+			[ 'Neuromancer', 'Unpriced Neuromancer' ],
+			$this->query_titles( [
+				's'       => 'Gibson',
+				'orderby' => 'price',
+				'order'   => 'ASC',
+			] )
+		);
+	}
+
 	public function test_meta_column_content_with_transform(): void {
 		$this->expectOutputString( 'CHF 12.9' );
 
@@ -238,6 +416,12 @@ class Post_Type_Columns_Test extends TestCase {
 	}
 
 	public function test_custom_column_content(): void {
+		$this->expectOutputString( '271 pages' );
+
+		do_action( 'manage_book_posts_custom_column', 'length_callback', $this->posts['Neuromancer'] );
+	}
+
+	public function test_custom_column_content_uses_meta_key_and_transform(): void {
 		$this->expectOutputString( '271 pages' );
 
 		do_action( 'manage_book_posts_custom_column', 'length', $this->posts['Neuromancer'] );
@@ -322,5 +506,17 @@ class Post_Type_Columns_Test extends TestCase {
 			$this->assertStringContainsString( '<img src="', $output );
 			$this->assertStringNotContainsString( 'object-fit', $output );
 		}
+	}
+
+	public function test_meta_column_content_uses_meta_key(): void {
+		$this->expectOutputString( 'Ace' );
+
+		do_action( 'manage_book_posts_custom_column', 'imprint', $this->posts['Neuromancer'] );
+	}
+
+	public function test_custom_column_content_defaults_to_column_name_as_meta_key(): void {
+		$this->expectOutputString( '271' );
+
+		do_action( 'manage_book_posts_custom_column', 'page_count', $this->posts['Neuromancer'] );
 	}
 }
