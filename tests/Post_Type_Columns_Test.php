@@ -227,6 +227,35 @@ class Post_Type_Columns_Test extends TestCase {
 		);
 	}
 
+	public function test_sort_groups_posts_without_the_meta_key(): void {
+		// Posts without an author, but with other meta values that sort before and after the authors.
+		foreach ( [ 'No author A' => 'Aaa', 'No author Z' => 'Zzz' ] as $title => $publisher ) {
+			static::factory()->post->create( [
+				'post_type'  => 'book',
+				'post_title' => $title,
+				'meta_input' => [
+					'publisher' => $publisher,
+				],
+			] );
+		}
+
+		$titles = $this->query_titles( [
+			'orderby' => 'book_author',
+			'order'   => 'ASC',
+		] );
+
+		$this->assertEqualsCanonicalizing( [ 'No author A', 'No author Z' ], array_slice( $titles, 0, 2 ) );
+		$this->assertSame( [ 'Hyperion', 'Dune', 'Neuromancer' ], array_slice( $titles, 2 ) );
+
+		$titles = $this->query_titles( [
+			'orderby' => 'book_author',
+			'order'   => 'DESC',
+		] );
+
+		$this->assertSame( [ 'Neuromancer', 'Dune', 'Hyperion' ], array_slice( $titles, 0, 3 ) );
+		$this->assertEqualsCanonicalizing( [ 'No author A', 'No author Z' ], array_slice( $titles, 3 ) );
+	}
+
 	public function test_sort_by_meta_column_sorts_numbers_as_strings_by_default(): void {
 		// '10' < '2' < '9' when compared as strings.
 		$this->assertSame( [ 'Dune', 'Neuromancer', 'Hyperion' ], $this->query_titles( [

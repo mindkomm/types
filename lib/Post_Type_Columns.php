@@ -186,10 +186,18 @@ class Post_Type_Columns {
 		$new_orderby = $this->columns[ $orderby ]['orderby'];
 		$meta_key    = $this->columns[ $orderby ]['meta_key'] ?? $orderby;
 
-		// Keep posts without the meta row in the list instead of dropping them.
+		/*
+		 * Keep posts without the meta row in the list instead of dropping them.
+		 *
+		 * Sort by the NOT EXISTS clause: it’s a LEFT JOIN restricted to the meta key, so its
+		 * meta_value is either the value to sort by or NULL. The EXISTS clause can’t be used
+		 * for sorting, because WordPress turns it into a LEFT JOIN without the meta key in the
+		 * ON condition. Posts without the meta key would then be sorted by an arbitrary other
+		 * meta value.
+		 */
 		$sort_meta_clause = [
 			'key'     => $meta_key,
-			'compare' => 'EXISTS',
+			'compare' => 'NOT EXISTS',
 		];
 
 		if ( 'meta_value_num' === $new_orderby ) {
@@ -198,11 +206,11 @@ class Post_Type_Columns {
 
 		$sort_meta_query = [
 			'relation'        => 'OR',
-			'types_sort_meta' => $sort_meta_clause,
 			[
 				'key'     => $meta_key,
-				'compare' => 'NOT EXISTS',
+				'compare' => 'EXISTS',
 			],
+			'types_sort_meta' => $sort_meta_clause,
 		];
 		$meta_query      = $query->get( 'meta_query' );
 
